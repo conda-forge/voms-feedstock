@@ -10,9 +10,6 @@ package:
 source:
   url: https://github.com/italiangrid/voms/archive/v${{ version|replace('rc', '-rc') }}.tar.gz
   sha256: 8e09d7e5964f905ecd077ddf89a3ebd539bcf62414a27e5b16ec8315c478a294
-  patches:
-    # NI_MAXHOST/NI_MAXSERV are not visible from <netdb.h> on macOS (not sent upstream)
-    - patches/0001-HACK-Add-NI_MAXHOST-and-NI_MAXSERV-for-macOS.patch
 
 build:
   number: 0
