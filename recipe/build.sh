@@ -8,7 +8,6 @@ if [[ "${build_platform}" != "${target_platform}" ]]; then
     exit 1
 fi
 
-export LIBS="-lz"
 ./autogen.sh
 
 # when cross-compiling we can't run host executables
@@ -23,6 +22,7 @@ rm configure.bak
 
 ./configure \
     --prefix="${PREFIX}" \
+    --disable-static \
     --with-gsoap-wsdl2h="${EXE_PREFIX}/bin/wsdl2h"
 
 make -j1
