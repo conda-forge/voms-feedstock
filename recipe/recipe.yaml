@@ -3,7 +3,7 @@ schema_version: 1
 context:
   version: "2.1.4"
 
-package:
+recipe:
   name: voms
   version: ${{ version }}
 
@@ -17,85 +17,144 @@ build:
   dynamic_linking:
     overlinking_behavior: error
     overdepending_behavior: error
-    # rattler-build 0.77-0.81 reports linking the package's own library via
-    # its SONAME symlink as overlinking on Linux; fixed by
-    # prefix-dev/rattler-build#2975, drop this once a release includes it.
-    missing_dso_allowlist:
-      - lib/libvomsapi.so.1
 
-requirements:
-  build:
-    - ${{ compiler('c') }}
-    - ${{ compiler('cxx') }}
-    - ${{ stdlib("c") }}
-    - automake
-    - libtool
-    - make
-    - pkgconf
-    - if: build_platform != target_platform
-      then: gsoap
-  host:
-    - expat
-    - gsoap
-    - openssl
-  run_exports:
-    # libvomsapi.so.1 has kept its SONAME across the 2.x series
-    - ${{ pin_subpackage("voms", upper_bound="x") }}
-  run_constraints:
-    # voms and voms-clients install the same voms-proxy-* executables
-    - voms-clients ==9999999
-
-tests:
-  - script:
-      # Issue a proxy with a fake VOMS attribute certificate signed by a
-      # throwaway CA, then validate both the proxy chain and the AC signature.
-      # voms-proxy-info exits non-zero if the AC signature cannot be verified.
-      - mkdir certs vomsdir
-      - openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Test CA" -keyout ca.key -out certs/ca.pem -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
-      - openssl req -newkey rsa:2048 -nodes -subj "/CN=test-user" -keyout user.key -out user.csr
-      - openssl x509 -req -in user.csr -CA certs/ca.pem -CAkey ca.key -CAcreateserial -days 1 -out user.pem
-      - openssl req -newkey rsa:2048 -nodes -subj "/CN=test-host" -keyout host.key -out host.csr
-      - openssl x509 -req -in host.csr -CA certs/ca.pem -CAkey ca.key -CAcreateserial -days 1 -out vomsdir/host.pem
-      - chmod 600 user.key host.key
-      - openssl rehash certs
-      - export X509_CERT_DIR="${PWD}/certs" X509_VOMS_DIR="${PWD}/vomsdir"
-      - voms-proxy-fake -q -cert user.pem -key user.key -hostcert vomsdir/host.pem -hostkey host.key -voms test.vo -uri localhost:15000 -fqan /test.vo/Role=NULL/Capability=NULL -out proxy.pem
-      - voms-proxy-info -file proxy.pem -all
-      - test "$(voms-proxy-info -file proxy.pem -vo)" = test.vo
-      - test "$(voms-proxy-info -file proxy.pem -fqan)" = /test.vo/Role=NULL/Capability=NULL
-      - X509_USER_CERT=proxy.pem voms-verify
-      - voms-proxy-list --help
-      - voms-proxy-init --help
-      - voms-proxy-destroy -file proxy.pem
-      - test ! -e proxy.pem
+outputs:
+  - staging:
+      name: voms-build
     requirements:
-      run:
+      build:
+        - ${{ compiler('c') }}
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib("c") }}
+        - automake
+        - libtool
+        - make
+        - pkgconf
+        - if: build_platform != target_platform
+          then: gsoap
+      host:
+        - expat
+        - gsoap
         - openssl
-  - package_contents:
-      strict: true
-      bin:
-        - voms-proxy-destroy
-        - voms-proxy-fake
-        - voms-proxy-info
-        - voms-proxy-init
-        - voms-proxy-list
-        - voms-verify
-      lib:
-        - vomsapi
-      include:
-        - voms/voms_api.h
-        - voms/voms_apic.h
+    build:
+      script: build.sh
+
+  - package:
+      name: libvoms
+    inherit:
+      from: voms-build
+      run_exports: false
+    build:
+      files:
+        - include/voms/**
+        - lib/libvomsapi.*
+        - lib/pkgconfig/voms-2.0.pc
+        - share/aclocal/voms.m4
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib("c") }}
+      host:
+        - expat
+        - openssl
+      run_exports:
+        # libvomsapi.so.1 has kept its SONAME across the 2.x series
+        - ${{ pin_subpackage("libvoms", upper_bound="x") }}
+    tests:
+      - script:
+          - pkg-config --print-errors --exists voms-2.0
+          - pkg-config --libs voms-2.0 | grep -q -- -lvomsapi
+        requirements:
+          run:
+            - pkgconf
+      - package_contents:
+          strict: true
+          lib:
+            - vomsapi
+          include:
+            - voms/voms_api.h
+            - voms/voms_apic.h
+          files:
+            - include/voms/*.h
+            - lib/libvomsapi.*
+            - lib/pkgconfig/voms-2.0.pc
+            - share/aclocal/voms.m4
+    about:
+      summary: Virtual Organisation Membership Service C/C++ API library
+
+  - package:
+      name: voms
+    inherit:
+      from: voms-build
+      run_exports: false
+    build:
       files:
         - bin/voms-*
         - etc/rc.d/init.d/voms
         - etc/sysconfig/voms
-        - include/voms/*.h
-        - lib/libvomsapi.*
-        - lib/pkgconfig/voms-2.0.pc
         - sbin/voms
-        - share/aclocal/voms.m4
-        - share/man/man*/voms*
+        - share/man/**
         - share/voms/**
+    requirements:
+      build:
+        - ${{ compiler('cxx') }}
+        - ${{ stdlib("c") }}
+      host:
+        - ${{ pin_subpackage("libvoms", exact=True) }}
+        - expat
+        - gsoap
+        - openssl
+      run:
+        - ${{ pin_subpackage("libvoms", exact=True) }}
+      run_exports:
+        # Recipes that list voms in host only need the library at runtime;
+        # new recipes should use libvoms in host instead.
+        - ${{ pin_subpackage("libvoms", upper_bound="x") }}
+      run_constraints:
+        # voms and voms-clients install the same voms-proxy-* executables
+        - voms-clients ==9999999
+    tests:
+      - script:
+          # Issue a proxy with a fake VOMS attribute certificate signed by a
+          # throwaway CA, then validate both the proxy chain and the AC signature.
+          # voms-proxy-info exits non-zero if the AC signature cannot be verified.
+          - mkdir certs vomsdir
+          - openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=Test CA" -keyout ca.key -out certs/ca.pem -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign
+          - openssl req -newkey rsa:2048 -nodes -subj "/CN=test-user" -keyout user.key -out user.csr
+          - openssl x509 -req -in user.csr -CA certs/ca.pem -CAkey ca.key -CAcreateserial -days 1 -out user.pem
+          - openssl req -newkey rsa:2048 -nodes -subj "/CN=test-host" -keyout host.key -out host.csr
+          - openssl x509 -req -in host.csr -CA certs/ca.pem -CAkey ca.key -CAcreateserial -days 1 -out vomsdir/host.pem
+          - chmod 600 user.key host.key
+          - openssl rehash certs
+          - export X509_CERT_DIR="${PWD}/certs" X509_VOMS_DIR="${PWD}/vomsdir"
+          - voms-proxy-fake -q -cert user.pem -key user.key -hostcert vomsdir/host.pem -hostkey host.key -voms test.vo -uri localhost:15000 -fqan /test.vo/Role=NULL/Capability=NULL -out proxy.pem
+          - voms-proxy-info -file proxy.pem -all
+          - test "$(voms-proxy-info -file proxy.pem -vo)" = test.vo
+          - test "$(voms-proxy-info -file proxy.pem -fqan)" = /test.vo/Role=NULL/Capability=NULL
+          - X509_USER_CERT=proxy.pem voms-verify
+          - voms-proxy-list --help
+          - voms-proxy-init --help
+          - voms-proxy-destroy -file proxy.pem
+          - test ! -e proxy.pem
+        requirements:
+          run:
+            - openssl
+      - package_contents:
+          strict: true
+          bin:
+            - voms-proxy-destroy
+            - voms-proxy-fake
+            - voms-proxy-info
+            - voms-proxy-init
+            - voms-proxy-list
+            - voms-verify
+          files:
+            - bin/voms-*
+            - etc/rc.d/init.d/voms
+            - etc/sysconfig/voms
+            - sbin/voms
+            - share/man/man*/voms*
+            - share/voms/**
 
 about:
   license: Apache-2.0
