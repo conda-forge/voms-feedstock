@@ -17,6 +17,11 @@ build:
   dynamic_linking:
     overlinking_behavior: error
     overdepending_behavior: error
+    # rattler-build 0.77-0.81 reports linking the package's own library via
+    # its SONAME symlink as overlinking on Linux; fixed by
+    # prefix-dev/rattler-build#2975, drop this once a release includes it.
+    missing_dso_allowlist:
+      - lib/libvomsapi.so.1
 
 requirements:
   build:
@@ -33,6 +38,9 @@ requirements:
     - expat
     - gsoap
     - openssl
+  run_exports:
+    # libvomsapi.so.1 has kept its SONAME across the 2.x series
+    - ${{ pin_subpackage("voms", upper_bound="x") }}
   run_constraints:
     # voms and voms-clients install the same voms-proxy-* executables
     - voms-clients ==9999999
