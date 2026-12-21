@@ -12,7 +12,7 @@ source:
   sha256: 8e09d7e5964f905ecd077ddf89a3ebd539bcf62414a27e5b16ec8315c478a294
 
 build:
-  number: 0
+  number: 1
   skip: win
   dynamic_linking:
     overlinking_behavior: error
